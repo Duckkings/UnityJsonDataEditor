@@ -195,6 +195,22 @@ export function createTemplatePersistenceModule(context) {
     const manifest = templates
       .filter((tpl) => !isEnumTemplate(tpl))
       .map((tpl) => ({ template: tpl.name, path: `${tpl.name}.json` }));
+    const currentText = diskSnapshot?.get('manifest.json');
+    if (currentText) {
+      let current;
+      try {
+        current = JSON.parse(currentText);
+      } catch {
+        // A malformed manifest is rebuilt from the loaded tables.
+      }
+      if (Array.isArray(current) && current.length === manifest.length) {
+        const paths = new Map(current.map(entry => [entry?.template, entry?.path]));
+        if (manifest.every(({ template, path }) => paths.get(template) === path)) {
+          await assertFileUnchanged('manifest.json');
+          return;
+        }
+      }
+    }
     await writeTextFile(appState.dataEntityHandle, 'manifest.json', JSON.stringify(manifest, null, 2));
   }
 

@@ -2,7 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { createTemplatePersistenceModule } from '../src/services/template-persistence.js';
-import { collectDuplicateIdInfo, isEnumTemplate } from '../src/domain/index-enum-validation.js';
+import {
+  collectDuplicateIdInfo, computeExpectedIndexValue, formatIndexCell, isEnumTemplate,
+  parseIndexDataCell, parseIndexTypeCell, resolveIndexFieldMeta,
+} from '../src/domain/index-enum-validation.js';
+import { createCsvServiceModule } from '../src/services/csv-service.js';
+import { createSheetModeModule } from '../src/ui/sheet-mode.js';
+import { normalizeTemplateParameterIndexes, populateMissingIndexFields } from '../src/domain/template-normalizer.js';
 import { collectListTypeViolations } from '../src/domain/editor-actions.js';
 import { getListElementTypeForParam } from '../src/core/form-and-reference.js';
 import { createWorkspaceStorageModule } from '../src/services/workspace-storage.js';
@@ -277,22 +283,89 @@ test('later table edits during save use the frozen batch and remain dirty', asyn
   assert.match(h.messages.at(-1), /有新修改/);
 });
 
+function editGrid(t, h, templateName, edit) {
+  t.mock.method(globalThis, 'setTimeout', () => {});
+  globalThis.document = { getElementById: () => null };
+  globalThis.window = {};
+  t.after(() => { delete globalThis.document; delete globalThis.window; });
+  const csv = createCsvServiceModule({
+    appState: h.appState, isEnumTemplatePure: isEnumTemplate,
+    computeExpectedIndexValuePure: computeExpectedIndexValue,
+    formatIndexCellPure: formatIndexCell, parseIndexDataCellPure: parseIndexDataCell,
+    parseIndexTypeCellPure: parseIndexTypeCell, resolveIndexFieldMetaPure: resolveIndexFieldMeta,
+  });
+  const index = h.appState.templates.findIndex(tpl => tpl.name === templateName);
+  const tpl = h.appState.templates[index];
+  const rows = csv.buildCsvRowsForTemplate(tpl, tpl.instances);
+  edit(rows);
+  const sheet = createSheetModeModule({
+    ...h.context, ...csv, isSheetModeActive: () => true,
+    refreshTemplates: () => {}, refreshInstances: () => {}, refreshParams: () => {},
+  });
+  Object.assign(h.appState, {
+    sheetRenderedTemplateIndex: index, sheetModeDirty: true,
+    sheetRenderedSheetIds: new Map([[index, tpl.__uid]]),
+    sheetTemplateValidation: new Map(), sheetActiveTemplateIndex: -1,
+    selectedInstances: new Set(), currentInstanceIndex: 0,
+  });
+  window.luckysheet = { getluckysheetfile: () => [
+    sheet.buildLuckysheetSheetFromRows(rows, tpl.name, { index: tpl.__uid }),
+  ] };
+  return sheet.commitActiveSheetEdits;
+}
+
+test('spreadsheet saves changed cells without materializing sparse rows or losing field metadata', async t => {
+  const table = sample();
+  table.indexField = 'name';
+  table.parameters.push({ name: 'enabled', type: 'bool' }, { name: 'steps', type: 'list', elementType: 'float' });
+  table.instances[0].payload.steps = [0.25];
+  table.instances[0].payload.extra = { keep: true };
+  const h = harness('godot', [table]);
+  const manifest = '[{"path":"actor.json","template":"actor"}]\n';
+  h.files.set('manifest.json', manifest);
+  let commit;
+  h.context.commitActiveSheetEdits = () => commit();
+  const mod = h.create(); await mod.loadAllTemplates();
+  commit = editGrid(t, h, 'actor', rows => {
+    rows[2][rows[0].indexOf('health')] = '42';
+    rows[2][rows[0].indexOf('name')] = 'renamed';
+  });
+  await mod.saveAll();
+  assert.match(h.messages.at(-1), /^已保存数据/);
+  table.instances[0].name = 'renamed';
+  Object.assign(table.instances[0].payload, { name: 'renamed', index: 'renamed', health: 42 });
+  assert.deepEqual(JSON.parse(h.files.get('actor.json')), table);
+  assert.equal(h.files.get('manifest.json'), manifest);
+});
+
 if (process.env.PAS_DATA_DIR) {
-  test('PAS tables: read-only disk audit and in-memory data-only round trip', async () => {
-    const initial = [];
+  test('PAS tables: safe spreadsheet camera edit through the data-only save path', async t => {
+    const h = harness('godot', []);
+    h.context.normalizeTemplateParameterIndexes = normalizeTemplateParameterIndexes;
+    h.context.populateMissingIndexFields = populateMissingIndexFields;
+    let commit;
+    h.context.commitActiveSheetEdits = () => commit();
     for (const name of await readdir(process.env.PAS_DATA_DIR)) {
-      if (!name.endsWith('.json') || name === 'manifest.json') continue;
-      const t = JSON.parse(await readFile(`${process.env.PAS_DATA_DIR}/${name}`, 'utf8'));
-      if (!t.name) continue;
-      assert.equal(name, `${t.name}.json`); initial.push(t);
+      if (name.endsWith('.json')) h.files.set(name, await readFile(`${process.env.PAS_DATA_DIR}/${name}`, 'utf8'));
     }
-    const h = harness('godot', initial); const mod = h.create(); await mod.loadAllTemplates();
-    await mod.saveAll(); assert.match(h.messages.at(-1), /已保存数据/);
-    for (const t of initial) {
-      const saved = JSON.parse(h.files.get(`${t.name}.json`));
-      assert.deepEqual(saved.instances, t.instances, `${t.name}: instances preserved`);
-      assert.deepEqual(saved.parameters, t.parameters, `${t.name}: parameters preserved`);
-    }
-    console.log(`PAS audited ${initial.length} tables; project files were only read.`);
+    const original = new Map(h.files);
+    const fileName = 'testArenaCameraConfig.json';
+    const expected = JSON.parse(original.get(fileName));
+    const expectedNormal = expected.instances.find(row => row.name === 'testmech_normal');
+    expectedNormal.payload.cameraTargetY -= 0.375;
+    const mod = h.create(); await mod.loadAllTemplates();
+    commit = editGrid(t, h, expected.name, rows => {
+      const normal = rows.slice(2).find(row => row[3] === 'testmech_normal');
+      normal[rows[0].indexOf('cameraTargetY')] = String(expectedNormal.payload.cameraTargetY);
+    });
+    h.events.length = 0;
+    await mod.saveAll();
+    assert.match(h.messages.at(-1), /^已保存数据/);
+    assert.deepEqual(JSON.parse(h.files.get(fileName)), expected);
+    assert.deepEqual([...h.files.keys()], [...original.keys()]);
+    const changed = [...original].filter(([name, bytes]) => h.files.get(name) !== bytes).map(([name]) => name);
+    assert.deepEqual(changed, [fileName]);
+    assert.ok(h.events.every(event => event[0] !== 'write' || event[1] === 'data'));
+    console.log(`PAS audited ${original.size} JSON files; only the camera table changed in memory.`);
   });
 }
