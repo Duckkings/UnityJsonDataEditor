@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createWorkspaceStorageModule } from '../src/services/workspace-storage.js';
 
 test('choose, auto-restore and refresh never generate or access runtime scripts in any engine mode', async () => {
-  for (const mode of ['Unity', 'Godot', 'UE']) {
+  for (const mode of ['Unity', 'Godot', 'UE', 'json']) {
     const accesses = [], generated = [], messages = [];
     let loaded = 0, savedHandle;
     const directory = (path) => ({
@@ -48,7 +48,7 @@ test('choose, auto-restore and refresh never generate or access runtime scripts 
     };
     const appState = {
       CONFIG_DIR_NAME: 'dataEditorConfig', CONFIG_FILE_NAME: 'config.json', TRASH_FOLDER_NAME: 'toilet',
-      ENGINE_MODES: { UNITY: 'Unity', GODOT: 'Godot', UE: 'UE' }, currentEngineMode: mode,
+      ENGINE_MODES: { UNITY: 'Unity', GODOT: 'Godot', UE: 'UE', JSON: 'json' }, currentEngineMode: mode,
       templates: [], currentTemplateIndex: -1, currentInstanceIndex: -1, editingParamIndex: -1,
       selectedTemplates: new Set(), selectedInstances: new Set(), selectedParams: new Set(),
     };
@@ -66,6 +66,10 @@ test('choose, auto-restore and refresh never generate or access runtime scripts 
     await module.autoRestoreLastDirectory();
     assert.equal(loaded, 2, messages.join('\n'));
     await module.refreshCurrentWorkspace();
+    if (mode === 'json') {
+      await module.ensureSubFolders();
+      await module.cleanConflictingEngineArtifacts();
+    }
     assert.equal(loaded, 3, messages.join('\n'));
     assert.deepEqual(generated, []);
     assert.ok(accesses.includes('project/dataEntity'));

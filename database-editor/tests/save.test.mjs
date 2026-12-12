@@ -58,7 +58,20 @@ function harness(mode = 'godot', initial = [sample()]) {
   return { files, events, messages, appState, context, create: () => createTemplatePersistenceModule(context) };
 }
 
-for (const mode of ['unity', 'godot', 'ue']) {
+test('JSON-only save rejects a stale generation request, including cleanup', async () => {
+  const h = harness('json');
+  h.appState.currentEngineMode = 'json';
+  const mod = h.create();
+  await mod.loadAllTemplates();
+  h.events.length = 0;
+  h.appState.templates[0].instances[0].payload.health = 15;
+  await mod.saveAll({ refreshScripts: true });
+  assert.equal(JSON.parse(h.files.get('actor.json')).instances[0].payload.health, 15);
+  assert.ok(h.events.some(e => e[0] === 'folders' && e[1].dataOnly));
+  assert.ok(h.events.every(([op, kind]) => op === 'folders' || (op === 'write' && kind === 'data')));
+});
+
+for (const mode of ['unity', 'godot', 'ue', 'json']) {
   test(`${mode}: data-only writes all data and never touches scripts`, async () => {
     const h = harness(mode, [sample(), { name: 'enum', parameters: [], instances: [] }]);
     const mod = h.create(); await mod.loadAllTemplates(); h.events.length = 0;
@@ -369,3 +382,19 @@ if (process.env.PAS_DATA_DIR) {
     console.log(`PAS audited ${original.size} JSON files; only the camera table changed in memory.`);
   });
 }
+
+test('JSON-only trash restore never calls a script or cleanup operation', async () => {
+  const h = harness('json', []);
+  h.appState.currentEngineMode = 'json';
+  h.appState.selectedTemplates = new Set();
+  h.appState.selectedInstances = new Set();
+  h.appState.selectedParams = new Set();
+  h.context.ensureTrashDirectory = async () => ({
+    getFileHandle: async () => ({ getFile: async () => ({ text: async () => JSON.stringify(sample()) }) }),
+  });
+  const mod = h.create();
+  await mod.restoreTemplateFromTrash('actor');
+  assert.ok(h.files.has('actor.json'));
+  assert.match(h.files.get('manifest.json'), /actor.json/);
+  assert.ok(h.events.every(([op, kind]) => op === 'folders' || (op === 'write' && kind === 'data')));
+});

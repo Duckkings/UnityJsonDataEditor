@@ -1,5 +1,10 @@
 # Unity Json Data Editor
 
+### 纯 JSON 模式
+
+切换模式到「纯 JSON」，或者在工作目录的 `dataEditorConfig/config.json` 中设置 `{"engineMode":"json"}` 后重新选择目录。此模式固定为只保存数据，维护 `dataEntity/` 下的模板、清单和回收站，保存与恢复模板均不生成、注入或清理引擎脚本。由使用数据的项目自行加载清单和实例。切回引擎模式后可再次选择脚本生成。
+
+
 这是一个面向游戏数据表的本地浏览器编辑器。它以 `dataEntity/*.json` 为核心数据源，支持三种生成模式：
 
 - `Unity`：生成 C# 数据结构、枚举、运行时读取器和 Unity 调试脚本。

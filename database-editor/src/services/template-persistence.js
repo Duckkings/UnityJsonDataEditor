@@ -364,8 +364,8 @@ export function createTemplatePersistenceModule(context) {
       return;
     }
     try {
-      await cleanConflictingEngineArtifacts();
-      await ensureSubFolders();
+      if (appState.currentEngineMode !== 'json') await cleanConflictingEngineArtifacts();
+      await ensureSubFolders({ dataOnly: appState.currentEngineMode === 'json' });
     } catch (err) {
       console.warn('恢复模板时无法确保目录结构', err);
       showMessage('恢复失败，请检查权限', 'warn');
@@ -478,7 +478,7 @@ export function createTemplatePersistenceModule(context) {
         }
         await generateEnumCSFiles(getEnumTemplate());
         await generateRuntimeLoaderArtifacts();
-      } else {
+      } else if (appState.currentEngineMode !== 'json') {
         const result = await generateUECppStructuresForCurrentTemplates();
         if (result.invalidMessage) {
           restoreInvalidMessage = result.invalidMessage;
@@ -768,6 +768,8 @@ export function createTemplatePersistenceModule(context) {
   }
 
   async function saveAll({ refreshScripts = false } = {}) {
+    // Never allow stale UI state or a direct call to turn JSON saves into code generation.
+    if (appState.currentEngineMode === 'json') refreshScripts = false;
     if (saving) {
       showMessage('正在保存，请稍候', 'warn');
       return;

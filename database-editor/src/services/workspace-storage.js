@@ -758,6 +758,7 @@ export function createWorkspaceStorageModule(context) {
   }
 
   async function cleanConflictingEngineArtifacts() {
+    if (appState.currentEngineMode === 'json') return;
     if (!appState.directoryHandle) return;
     const scriptOutputRootHandle = await resolveScriptOutputRootHandle({ create: false });
     const removeScriptOutputDirectoryIfExists = async (name) => {
@@ -807,7 +808,7 @@ export function createWorkspaceStorageModule(context) {
       appState.trashHandle = null;
     }
 
-    if (dataOnly) return;
+    if (dataOnly || appState.currentEngineMode === 'json') return;
 
     if (isCSharpMode()) {
       const csharpFolderName = isGodotMode() ? 'godotCsharpDate' : 'csharpDate';

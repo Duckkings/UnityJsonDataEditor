@@ -925,7 +925,8 @@
       const orderedModes = [
         appState.ENGINE_MODES.UNITY,
         appState.ENGINE_MODES.GODOT,
-        appState.ENGINE_MODES.UE
+        appState.ENGINE_MODES.UE,
+        appState.ENGINE_MODES.JSON
       ].filter(Boolean);
       const currentIndex = orderedModes.indexOf(appState.currentEngineMode);
       const nextMode = orderedModes[(currentIndex + 1) % orderedModes.length];
@@ -6252,6 +6253,7 @@ ${content.slice(closing.index)}`;
       }
     }
     async function cleanConflictingEngineArtifacts() {
+      if (appState.currentEngineMode === "json") return;
       if (!appState.directoryHandle) return;
       const scriptOutputRootHandle = await resolveScriptOutputRootHandle({ create: false });
       const removeScriptOutputDirectoryIfExists = async (name) => {
@@ -6299,7 +6301,7 @@ ${content.slice(closing.index)}`;
         console.warn("无法创建或访问垃圾箱目录", err);
         appState.trashHandle = null;
       }
-      if (dataOnly) return;
+      if (dataOnly || appState.currentEngineMode === "json") return;
       if (isCSharpMode()) {
         const csharpFolderName = isGodotMode() ? "godotCsharpDate" : "csharpDate";
         const scriptOutputRootHandle = await resolveScriptOutputRootHandle({ create: true });
@@ -7204,8 +7206,8 @@ ${content.slice(closing.index)}`;
         return;
       }
       try {
-        await cleanConflictingEngineArtifacts();
-        await ensureSubFolders();
+        if (appState.currentEngineMode !== "json") await cleanConflictingEngineArtifacts();
+        await ensureSubFolders({ dataOnly: appState.currentEngineMode === "json" });
       } catch (err) {
         console.warn("恢复模板时无法确保目录结构", err);
         showMessage("恢复失败，请检查权限", "warn");
@@ -7308,7 +7310,7 @@ ${content.slice(closing.index)}`;
           }
           await generateEnumCSFiles(getEnumTemplate2());
           await generateRuntimeLoaderArtifacts();
-        } else {
+        } else if (appState.currentEngineMode !== "json") {
           const result = await generateUECppStructuresForCurrentTemplates();
           if (result.invalidMessage) {
             restoreInvalidMessage = result.invalidMessage;
@@ -7568,6 +7570,7 @@ ${content.slice(closing.index)}`;
       }
     }
     async function saveAll({ refreshScripts = false } = {}) {
+      if (appState.currentEngineMode === "json") refreshScripts = false;
       if (saving) {
         showMessage("正在保存，请稍候", "warn");
         return;
@@ -10605,17 +10608,19 @@ DataEntityRuntimeTester 使用说明
     let anchorParam = null;
     let lastSelectedCategory = null;
     let editingParamIndex = -1;
-    const ENGINE_MODES = { UNITY: "unity", GODOT: "godot", UE: "ue" };
+    const ENGINE_MODES = { UNITY: "unity", GODOT: "godot", UE: "ue", JSON: "json" };
     let currentEngineMode = ENGINE_MODES.UNITY;
     const ENGINE_LABELS = {
       [ENGINE_MODES.UNITY]: "Unity",
       [ENGINE_MODES.GODOT]: "Godot C#",
-      [ENGINE_MODES.UE]: "UE"
+      [ENGINE_MODES.UE]: "UE",
+      [ENGINE_MODES.JSON]: "纯 JSON"
     };
     const engineModeNeedsConfirmation = {
       [ENGINE_MODES.UNITY]: false,
       [ENGINE_MODES.GODOT]: true,
-      [ENGINE_MODES.UE]: true
+      [ENGINE_MODES.UE]: true,
+      [ENGINE_MODES.JSON]: false
     };
     const CONFIG_DIR_NAME = "dataEditorConfig";
     const CONFIG_FILE_NAME = "config.json";
@@ -11121,6 +11126,11 @@ DataEntityRuntimeTester 使用说明
       return appModeModule ? appModeModule.getCurrentEngineLabel() : ENGINE_LABELS[currentEngineMode] || "";
     }
     function updateEngineModeUIState() {
+      const saveMode = $("saveMode");
+      if (saveMode) {
+        saveMode.disabled = currentEngineMode === ENGINE_MODES.JSON;
+        if (saveMode.disabled) saveMode.value = "dataOnly";
+      }
       if (engineModeToggleBtn) {
         engineModeToggleBtn.textContent = `切换模式：当前${getCurrentEngineLabel()}`;
       }
@@ -11154,7 +11164,7 @@ DataEntityRuntimeTester 使用说明
         appModeModule.toggleEngineMode();
         return;
       }
-      const orderedModes = [ENGINE_MODES.UNITY, ENGINE_MODES.GODOT, ENGINE_MODES.UE];
+      const orderedModes = [ENGINE_MODES.UNITY, ENGINE_MODES.GODOT, ENGINE_MODES.UE, ENGINE_MODES.JSON];
       const currentIndex = orderedModes.indexOf(currentEngineMode);
       const nextMode = orderedModes[(currentIndex + 1) % orderedModes.length];
       setEngineMode(nextMode);

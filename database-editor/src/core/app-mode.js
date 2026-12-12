@@ -52,6 +52,7 @@ export function createAppModeModule(context) {
       appState.ENGINE_MODES.UNITY,
       appState.ENGINE_MODES.GODOT,
       appState.ENGINE_MODES.UE,
+      appState.ENGINE_MODES.JSON,
     ].filter(Boolean);
     const currentIndex = orderedModes.indexOf(appState.currentEngineMode);
     const nextMode = orderedModes[(currentIndex + 1) % orderedModes.length];

@@ -117,17 +117,19 @@ import { createUEGeneratorModule } from './generators/ue-generator.js';
  let lastSelectedCategory = null;
   // 当前正在编辑的参数索引，-1 表示新建
   let editingParamIndex = -1;
-  const ENGINE_MODES = { UNITY: 'unity', GODOT: 'godot', UE: 'ue' };
+  const ENGINE_MODES = { UNITY: 'unity', GODOT: 'godot', UE: 'ue', JSON: 'json' };
   let currentEngineMode = ENGINE_MODES.UNITY;
   const ENGINE_LABELS = {
     [ENGINE_MODES.UNITY]: 'Unity',
     [ENGINE_MODES.GODOT]: 'Godot C#',
     [ENGINE_MODES.UE]: 'UE',
+    [ENGINE_MODES.JSON]: '纯 JSON',
   };
   const engineModeNeedsConfirmation = {
     [ENGINE_MODES.UNITY]: false,
     [ENGINE_MODES.GODOT]: true,
     [ENGINE_MODES.UE]: true,
+    [ENGINE_MODES.JSON]: false,
   };
   const CONFIG_DIR_NAME = 'dataEditorConfig';
   const CONFIG_FILE_NAME = 'config.json';
@@ -703,6 +705,11 @@ import { createUEGeneratorModule } from './generators/ue-generator.js';
   }
 
   function updateEngineModeUIState() {
+    const saveMode = $('saveMode');
+    if (saveMode) {
+      saveMode.disabled = currentEngineMode === ENGINE_MODES.JSON;
+      if (saveMode.disabled) saveMode.value = 'dataOnly';
+    }
     if (engineModeToggleBtn) {
       engineModeToggleBtn.textContent = `切换模式：当前${getCurrentEngineLabel()}`;
     }
@@ -740,7 +747,7 @@ import { createUEGeneratorModule } from './generators/ue-generator.js';
       appModeModule.toggleEngineMode();
       return;
     }
-    const orderedModes = [ENGINE_MODES.UNITY, ENGINE_MODES.GODOT, ENGINE_MODES.UE];
+    const orderedModes = [ENGINE_MODES.UNITY, ENGINE_MODES.GODOT, ENGINE_MODES.UE, ENGINE_MODES.JSON];
     const currentIndex = orderedModes.indexOf(currentEngineMode);
     const nextMode = orderedModes[(currentIndex + 1) % orderedModes.length];
     setEngineMode(nextMode);
